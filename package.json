@@ -1,0 +1,10 @@
+{
+  "name": "everyone-meets-everyone",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A search for covering designs with fewer blocks than the best known ones.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": { "test": "node --test" },
+  "engines": { "node": ">=20" }
+}
