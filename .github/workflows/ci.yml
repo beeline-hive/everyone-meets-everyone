@@ -1,0 +1,56 @@
+# Checks that run on every pull request.
+# 1. Tests: runs the project's own test command when one exists (npm, pytest or make).
+#    A new hive has no tests yet; the first task of a plan adds the test command.
+# 2. Size: a warning (never a failure) when a pull request changes more than 400 lines,
+#    lockfiles left out. A fork pull request gets a read-only token, so this is an
+#    annotation, not a label.
+# The pull_request trigger (never pull_request_target) keeps fork code away from secrets.
+name: CI
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the project's tests
+        run: |
+          if [ -f package.json ] && node -e 'const t = require("./package.json").scripts?.test || ""; process.exit(t && !t.includes("no test specified") ? 0 : 1)'; then
+            if [ -f package-lock.json ]; then npm ci --ignore-scripts; else npm install --ignore-scripts; fi
+            npm test
+          elif [ -f pyproject.toml ] || [ -f pytest.ini ] || [ -d tests ]; then
+            python3 -m venv .venv && . .venv/bin/activate
+            pip install --quiet pytest
+            if [ -f requirements.txt ]; then pip install --quiet -r requirements.txt; fi
+            python -m pytest
+          elif [ -f Makefile ] && grep -qE '^test:' Makefile; then
+            make test
+          else
+            echo "::warning title=Nothing was tested::This project has no test command yet, so a green check says nothing about the work. Add one, and this job runs it."
+          fi
+
+  size:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Warn when the pull request is large
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          lines=$(git diff --numstat "$BASE_SHA" "$HEAD_SHA" -- . \
+            ':(exclude)*package-lock.json' ':(exclude)*pnpm-lock.yaml' ':(exclude)*yarn.lock' \
+            ':(exclude)*poetry.lock' ':(exclude)*Cargo.lock' ':(exclude)*go.sum' \
+            | awk '$1 != "-" { n += $1 + $2 } END { print n + 0 }')
+          echo "Changed lines (lockfiles left out): $lines" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$lines" -gt 400 ]; then
+            echo "::warning title=Large pull request::$lines changed lines. Over 400 is hard to review. Split this task if you can."
+          fi
